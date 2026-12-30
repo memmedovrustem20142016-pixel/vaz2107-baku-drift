@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VAZ 2107 3D Drift — Bakı & Stadion</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      overflow: hidden;
+      background: #0d131a;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      color: #fff;
+      user-select: none;
+    }
+    canvas { display: block; }
+    #hud {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      background: rgba(10, 16, 24, 0.72);
+      border: 1px solid rgba(255,255,255,0.14);
+      backdrop-filter: blur(8px);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 13px;
+      line-height: 1.5;
+      z-index: 10;
+    }
+    #hud .title { font-weight: 700; font-size: 15px; color: #5ce68a; margin-bottom: 4px; }
+    #controls {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      display: flex;
+      gap: 8px;
+      z-index: 10;
+    }
+    button {
+      background: rgba(20, 30, 44, 0.85);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: rgba(45, 160, 95, 0.85); }
+    #speedo {
+      position: fixed;
+      bottom: 16px;
+      right: 18px;
+      background: rgba(10, 16, 24, 0.78);
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 14px;
+      padding: 12px 18px;
+      text-align: right;
+      z-index: 10;
+    }
+    #speedo .val { font-size: 32px; font-weight: 800; color: #5ce68a; }
+    #speedo .lbl { font-size: 11px; opacity: 0.75; }
+    #status {
+      position: fixed;
+      bottom: 16px;
+      left: 16px;
+      background: rgba(22, 163, 74, 0.85);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div class="title">VAZ 2107 3D Drift</div>
+    <div><b>W A S D / Oxlar:</b> Sür / Yerimək</div>
+    <div><b>Space:</b> Əl əyləci (Drift)</div>
+    <div><b>F:</b> Maşına min / Düş</div>
+    <div><b>R:</b> Maşını düzəlt</div>
+  </div>
+
+  <div id="controls">
+    <button id="btnStadium">Stadion</button>
+    <button id="btnReset">Mərkəz</button>
+  </div>
+
+  <div id="status">Rejim: Maşın (VAZ 2107)</div>
+  <div id="speedo"><div class="val" id="spd">0</div><div class="lbl">KM/S</div></div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+
+    // Səhnə, kamera, renderer
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x13202e);
+    scene.fog = new THREE.FogExp2(0x13202e, 0.0022);
+
+    const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.5, 900);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.shadowMap.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    // İşıqlandırma
+    scene.add(new THREE.HemisphereLight(0xaad4ff, 0x263228, 1.1));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
+    dirLight.position.set(80, 140, 60);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    // Yer səthi
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(1400, 1400),
+      new THREE.MeshStandardMaterial({ color: 0x2b3036, roughness: 0.9 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // Stadion parametrləri (Tofiq Bəhramov Stadionu)
+    const STADIUM_POS = new THREE.Vector3(0, 0, -180);
+    const RX = 92; // X radius
+    const RZ = 68; // Z radius
+    const GATE_ANGLE = Math.PI / 2; // +Z tərəfi (kameraya/şəhərə baxan giriş)
+    const GATE_HALF_ANGLE = 0.34; // Geniş açıq qapı koridoru
+
+    const stadiumGroup = new THREE.Group();
+    stadiumGroup.position.copy(STADIUM_POS);
+    scene.add(stadiumGroup);
+
+    // Yaşıl meydança
+    const pitch = new THREE.Mesh(
+      new THREE.PlaneGeometry(RX * 1.55, RZ * 1.45),
+      new THREE.MeshStandardMaterial({ color: 0x1f8f46, roughness: 0.85 })
+    );
+    pitch.rotation.x = -Math.PI / 2;
+    pitch.position.y = 0.08;
+    stadiumGroup.add(pitch);
+
+    // Giriş yaşıl cığırı və ox
+    const walkway = new THREE.Mesh(
+      new THREE.PlaneGeometry(20, 44),
+      new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.7 })
+    );
+    walkway.rotation.x = -Math.PI / 2;
+    walkway.position.set(0, 0.06, RZ + 18);
+    stadiumGroup.add(walkway);
+
+    // Elliptik stadion divarı (qapı koridorunda boşluq buraxılır)
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xd8dee6, roughness: 0.65 });
+    const segments = 96;
+    for (let i = 0; i < segments; i++) {
+      const a0 = (i / segments) * Math.PI * 2;
+      const aMid = a0 + Math.PI / segments;
+      const diff = Math.abs(Math.atan2(Math.sin(aMid - GATE_ANGLE), Math.cos(aMid - GATE_ANGLE)));
+      if (diff < GATE_HALF_ANGLE) continue; // Qapı açıqdır!
+
+      const segLen = (Math.PI * 2 * ((RX + RZ) / 2)) / segments + 0.6;
+      const block = new THREE.Mesh(new THREE.BoxGeometry(segLen, 16, 4.5), wallMat);
+      block.position.set(Math.cos(aMid) * RX, 8, Math.sin(aMid) * RZ);
+      block.lookAt(STADIUM_POS.x, 8, STADIUM_POS.z);
+      block.castShadow = true;
+      block.receiveShadow = true;
+      stadiumGroup.add(block);
+    }
+
+    // Giriş sütunları (±11.2 genişlikdə)
+    const pillarGeo = new THREE.BoxGeometry(2.6, 20, 5);
+    const leftPillar = new THREE.Mesh(pillarGeo, wallMat);
+    leftPillar.position.set(-11.2, 10, RZ);
+    const rightPillar = new THREE.Mesh(pillarGeo, wallMat);
+    rightPillar.position.set(11.2, 10, RZ);
+    stadiumGroup.add(leftPillar, rightPillar);
+
+    // İşıqlı yaşıl GİRİŞ lövhəsi
+    const signCanvas = document.createElement('canvas');
+    signCanvas.width = 512; signCanvas.height = 128;
+    const sctx = signCanvas.getContext('2d');
+    sctx.fillStyle = '#0f5132';
+    sctx.fillRect(0, 0, 512, 128);
+    sctx.strokeStyle = '#4ade80';
+    sctx.lineWidth = 10;
+    sctx.strokeRect(5, 5, 502, 118);
+    sctx.fillStyle = '#ffffff';
+    sctx.font = 'bold 68px sans-serif';
+    sctx.textAlign = 'center';
+    sctx.textBaseline = 'middle';
+    sctx.fillText('GİRİŞ ↓', 256, 66);
+
+    const signTex = new THREE.CanvasTexture(signCanvas);
+    const signMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(20, 4.5, 1.2),
+      new THREE.MeshBasicMaterial({ map: signTex })
+    );
+    signMesh.position.set(0, 18.5, RZ);
+    stadiumGroup.add(signMesh);
+
+    // VAZ 2107 maşını
+    const car = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 1.15, 4.4),
+      new THREE.MeshStandardMaterial({ color: 0xd62828, metalness: 0.4, roughness: 0.35 })
+    );
+    body.position.y = 1.05;
+    body.castShadow = true;
+    const cabin = new THREE.Mesh(
+      new THREE.BoxGeometry(1.85, 0.78, 2.2),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.2 })
+    );
+    cabin.position.set(0, 1.95, -0.2);
+    car.add(body, cabin);
+    scene.add(car);
+
+    // Piyada
+    const player = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.45, 1.1, 4, 8),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8 })
+    );
+    player.position.set(0, 1, 20);
+    player.visible = false;
+    scene.add(player);
+
+    // Fizika və idarəetmə
+    const keys = {};
+    addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+      if (e.code === 'KeyF') toggleMode();
+      if (e.code === 'KeyR') resetCar();
+    });
+    addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    let inCar = true;
+    let carSpeed = 0;
+    let carYaw = Math.PI; // -Z (stadion) istiqamətinə baxır
+    car.position.set(0, 0, -65);
+
+    function toggleMode() {
+      if (inCar) {
+        if (Math.abs(carSpeed) > 2) return;
+        inCar = false;
+        player.visible = true;
+        player.position.set(car.position.x + 2.5, 1, car.position.z);
+        document.getElementById('status').textContent = 'Rejim: Piyada (Minmək üçün F)';
+      } else {
+        const dist = player.position.distanceTo(car.position);
+        if (dist < 6) {
+          inCar = true;
+          player.visible = false;
+          document.getElementById('status').textContent = 'Rejim: Maşın (VAZ 2107)';
+        }
+      }
+    }
+
+    function resetCar() {
+      car.position.set(0, 0, 20);
+      carSpeed = 0;
+      carYaw = Math.PI;
+    }
+
+    document.getElementById('btnStadium').onclick = () => {
+      const targetPos = new THREE.Vector3(STADIUM_POS.x, 0, STADIUM_POS.z + RZ + 16);
+      if (inCar) {
+        car.position.copy(targetPos);
+        carSpeed = 0;
+        carYaw = Math.PI; // Düz qapıdan içəri
+      } else {
+        player.position.set(targetPos.x, 1, targetPos.z);
+      }
+    };
+
+    document.getElementById('btnReset').onclick = resetCar;
+
+    // Qapı koridoru yoxlaması (toqquşma bypass)
+    function isInGateCorridor(pos, radius) {
+      const dx = pos.x - STADIUM_POS.x;
+      const dz = pos.z - STADIUM_POS.z;
+      const angle = Math.atan2(dz, dx);
+      const diff = Math.abs(Math.atan2(Math.sin(angle - GATE_ANGLE), Math.cos(angle - GATE_ANGLE)));
+      const ellipDist = Math.sqrt((dx / RX) ** 2 + (dz / RZ) ** 2);
+      return diff < GATE_HALF_ANGLE && ellipDist < 1.38 && Math.abs(dx) < 9.5 + radius;
+    }
+
+    function resolveStadiumCollision(pos, radius) {
+      if (isInGateCorridor(pos, radius)) return;
+      const dx = pos.x - STADIUM_POS.x;
+      const dz = pos.z - STADIUM_POS.z;
+      const norm = Math.sqrt((dx / RX) ** 2 + (dz / RZ) ** 2);
+      if (norm > 0.94 && norm < 1.08) {
+        const push = norm < 1.0 ? 0.93 : 1.09;
+        pos.x = STADIUM_POS.x + (dx / norm) * RX * push;
+        pos.z = STADIUM_POS.z + (dz / norm) * RZ * push;
+      }
+    }
+
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+
+      if (inCar) {
+        const accel = (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0);
+        const steer = (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) - (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0);
+        const handbrake = keys['Space'];
+
+        carSpeed += accel * 42 * dt;
+        carSpeed *= handbrake ? 0.96 : 0.985;
+        carSpeed = THREE.MathUtils.clamp(carSpeed, -22, 68);
+
+        if (Math.abs(carSpeed) > 0.4) {
+          const turnRate = handbrake ? 2.8 : 1.9;
+          carYaw += steer * turnRate * dt * Math.sign(carSpeed);
+        }
+
+        car.position.x += Math.sin(carYaw) * carSpeed * dt;
+        car.position.z += Math.cos(carYaw) * carSpeed * dt;
+        resolveStadiumCollision(car.position, 2.2);
+
+        car.rotation.y = carYaw;
+        document.getElementById('spd').textContent = Math.round(Math.abs(carSpeed) * 3.1);
+
+        const camOffset = new THREE.Vector3(0, 6.5, -13).applyAxisAngle(new THREE.Vector3(0, 1, 0), carYaw);
+        camera.position.lerp(car.position.clone().add(camOffset), 0.12);
+        camera.lookAt(car.position.x, car.position.y + 1.6, car.position.z);
+      } else {
+        const moveX = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+        const moveZ = (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0);
+        const dir = new THREE.Vector3(moveX, 0, moveZ);
+        if (dir.lengthSq() > 0) {
+          dir.normalize();
+          player.position.addScaledVector(dir, 10 * dt);
+          resolveStadiumCollision(player.position, 0.8);
+        }
+        document.getElementById('spd').textContent = '0';
+        camera.position.lerp(player.position.clone().add(new THREE.Vector3(0, 5.5, 10)), 0.12);
+        camera.lookAt(player.position);
+      }
+
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+  </script>
+</body>
+</html>
